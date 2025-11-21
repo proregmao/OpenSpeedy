@@ -1,10 +1,15 @@
 #ifndef QSINGLEKEYSEQUENCEEDIT_H
 #define QSINGLEKEYSEQUENCEEDIT_H
 
-#include <windows.h>
 #include <QKeyEvent>
 #include <QKeySequenceEdit>
 #include <QObject>
+#include <QtGlobal>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
 #define QKEYSEQUENCEEDIT_DEFAULT_PLACEHOLDER "点击设置热键"
 
 struct QtCombinedKey
@@ -20,17 +25,21 @@ class QSingleKeySequenceEdit : public QKeySequenceEdit
   public:
     explicit QSingleKeySequenceEdit(QWidget* parent = nullptr);
 
+#ifdef Q_OS_WIN
     static UINT toVK(int qtKey, Qt::KeyboardModifiers qtMod);
 
     static UINT toModifier(Qt::KeyboardModifiers qtMod);
+#endif
 
     static QtCombinedKey toQtCombinedKey(const QString& keyText);
 
     static QString wrapText(QString keyText);
 
+#ifdef Q_OS_WIN
     UINT getVK();
 
     UINT getModifier();
+#endif
 
     QtCombinedKey getQtCombinedKey();
 

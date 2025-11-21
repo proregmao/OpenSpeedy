@@ -1,7 +1,7 @@
 #include "../config.h"
 #include "../speedpatch/speedpatch.h"
 #include "../windbg.h"
-#include "../winutils.h"
+#include "../sysutils.h"
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
@@ -18,14 +18,14 @@ void handleInject(int processId, QString dllPath)
 {
     qDebug() << "执行 inject，进程ID:" << processId;
     // 这里实现你的inject逻辑
-    winutils::injectDll(processId, dllPath.toStdWString());
+    sysutils::injectDll(processId, dllPath.toStdWString());
 }
 
 void handleUnhook(int processId, QString dllPath)
 {
     qDebug() << "执行 unhook，进程ID:" << processId;
     // 这里实现你的unhook逻辑
-    winutils::unhookDll(processId, dllPath.toStdWString());
+    sysutils::unhookDll(processId, dllPath.toStdWString());
 }
 
 void handleChange(double factor)
@@ -39,7 +39,7 @@ int main(int argc, char *argv[])
 {
     SetUnhandledExceptionFilter(createMiniDump);
     QCoreApplication a(argc, argv);
-    if (winutils::enableAllPrivilege())
+    if (sysutils::enableAllPrivilege())
     {
         qDebug() << "权限提升成功";
     }

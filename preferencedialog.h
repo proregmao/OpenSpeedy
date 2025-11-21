@@ -1,7 +1,9 @@
 #ifndef PREFERENCEDIALOG_H
 #define PREFERENCEDIALOG_H
 
+#ifdef Q_OS_WIN
 #include <windows.h>
+#endif
 #include "config.h"
 #include "qsinglekeysequenceedit.h"
 #include <QDialog>
@@ -55,7 +57,11 @@ class PreferenceDialog : public QDialog
     Q_OBJECT
 
   public:
+#ifdef Q_OS_WIN
     explicit PreferenceDialog(HWND hMainWindow,
+#else
+    explicit PreferenceDialog(WId hMainWindow,
+#endif
                               QSettings* settings,
                               QLabel* increaseSpeedLabel,
                               QLabel* decreaseSpeedLabel,
@@ -124,7 +130,11 @@ class PreferenceDialog : public QDialog
     int m_increaseStep;
     int m_decreaseStep;
 
+#ifdef Q_OS_WIN
     HWND m_mainwindow;
+#else
+    WId m_mainwindow;
+#endif
 };
 
 #endif // PREFERENCEDIALOG_H

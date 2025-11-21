@@ -1,4 +1,4 @@
-#include "winutils.h"
+#include "sysutils.h"
 #include <QDebug>
 #include <QFileInfo>
 #include <psapi.h>
@@ -13,9 +13,41 @@ static QSet<std::wstring> systemNames = {
     L"RuntimeBroker.exe",
 };
 
-winutils::winutils() {}
+// Helper function to get main thread of a process
+static DWORD getProcessMainThread(DWORD processId)
+{
+    HANDLE hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (hSnapshot == INVALID_HANDLE_VALUE)
+    {
+        qDebug() << "Failed to create thread snapshot:" << GetLastError();
+        return 0;
+    }
 
-bool winutils::injectDll(DWORD processId, const std::wstring &dllPath)
+    THREADENTRY32 te32;
+    te32.dwSize = sizeof(THREADENTRY32);
+
+    if (!Thread32First(hSnapshot, &te32))
+    {
+        qDebug() << "Failed to get first thread:" << GetLastError();
+        CloseHandle(hSnapshot);
+        return 0;
+    }
+
+    DWORD threadId = 0;
+    do
+    {
+        if (te32.th32OwnerProcessID == processId)
+        {
+            threadId = te32.th32ThreadID;
+            break;
+        }
+    } while (Thread32Next(hSnapshot, &te32));
+
+    CloseHandle(hSnapshot);
+    return threadId;
+}
+
+bool sysutils::injectDll(DWORD processId, const std::wstring &dllPath)
 {
     HANDLE hProcess = OpenProcess(PROCESS_ALL_ACCESS, FALSE, processId);
     if (!hProcess)
@@ -29,6 +61,17 @@ bool winutils::injectDll(DWORD processId, const std::wstring &dllPath)
         qDebug() << "Process already have been injected";
         return true;
     }
+
+    // Try CRT injection first (most stable)
+    // Note: injectDllViaCRT is not a public member of sysutils, so we should probably implement it here or make it a helper.
+    // Since it was winutils::injectDllViaCRT, let's make it a static helper function in this file or just inline it if it's short.
+    // Actually, winutils had injectDllViaCRT, injectDllViaAPC, injectDllViaWHK, injectDllViaASM.
+    // I should probably keep them as static helper functions in this file.
+    
+    // Forward declaration of helpers
+    bool injectDllViaCRT(DWORD processId, const std::wstring &dllPath);
+    bool injectDllViaWHK(DWORD processId, const std::wstring &dllPath);
+    bool injectDllViaAPC(DWORD processId, const std::wstring &dllPath);
 
     if (injectDllViaCRT(processId, dllPath))
     {
@@ -50,7 +93,7 @@ bool winutils::injectDll(DWORD processId, const std::wstring &dllPath)
     }
 }
 
-bool winutils::injectDllViaCRT(DWORD processId, const std::wstring &dllPath)
+bool injectDllViaCRT(DWORD processId, const std::wstring &dllPath)
 {
     HANDLE hProcess = OpenProcess(PROCESS_ALL_ACCESS, FALSE, processId);
     if (!hProcess)
@@ -59,7 +102,7 @@ bool winutils::injectDllViaCRT(DWORD processId, const std::wstring &dllPath)
         return false;
     }
 
-    if (checkDllExist(processId, dllPath))
+    if (sysutils::checkDllExist(processId, dllPath))
     {
         qDebug() << "Process already have been injected";
         return true;
@@ -140,7 +183,7 @@ bool winutils::injectDllViaCRT(DWORD processId, const std::wstring &dllPath)
     return true;
 }
 
-bool winutils::injectDllViaAPC(DWORD processId, const std::wstring &dllPath)
+bool injectDllViaAPC(DWORD processId, const std::wstring &dllPath)
 {
     HANDLE hProcess =
         OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_WRITE | PROCESS_VM_READ |
@@ -153,7 +196,7 @@ bool winutils::injectDllViaAPC(DWORD processId, const std::wstring &dllPath)
         return false;
     }
 
-    if (checkDllExist(processId, dllPath))
+    if (sysutils::checkDllExist(processId, dllPath))
     {
         qDebug() << "Process already have been injected";
         return true;
@@ -245,7 +288,7 @@ bool winutils::injectDllViaAPC(DWORD processId, const std::wstring &dllPath)
     return true;
 }
 
-bool winutils::injectDllViaASM(DWORD processId, const std::wstring &dllPath)
+bool injectDllViaASM(DWORD processId, const std::wstring &dllPath)
 {
     HANDLE hProcess = OpenProcess(PROCESS_ALL_ACCESS, FALSE, processId);
     if (!hProcess)
@@ -444,9 +487,9 @@ bool winutils::injectDllViaASM(DWORD processId, const std::wstring &dllPath)
     return success;
 }
 
-bool winutils::injectDllViaWHK(DWORD processId, const std::wstring &dllPath)
+bool injectDllViaWHK(DWORD processId, const std::wstring &dllPath)
 {
-    if (checkProcessProtection(processId))
+    if (sysutils::checkProcessProtection(processId))
     {
         qDebug() << "进程被保护 进程ID: " << processId;
         return false;
@@ -480,7 +523,7 @@ bool winutils::injectDllViaWHK(DWORD processId, const std::wstring &dllPath)
     return true;
 }
 
-bool winutils::unhookDll(DWORD processId, const std::wstring &dllPath)
+bool sysutils::unhookDll(DWORD processId, const std::wstring &dllPath)
 {
     HANDLE hProcess = OpenProcess(PROCESS_ALL_ACCESS, FALSE, processId);
     if (!hProcess)
@@ -537,7 +580,7 @@ bool winutils::unhookDll(DWORD processId, const std::wstring &dllPath)
     return false;
 }
 
-bool winutils::checkDllExist(DWORD processId, const std::wstring &dllPath)
+bool sysutils::checkDllExist(DWORD processId, const std::wstring &dllPath)
 {
     HANDLE hProcess = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ,
                                   FALSE, processId);
@@ -581,7 +624,7 @@ bool winutils::checkDllExist(DWORD processId, const std::wstring &dllPath)
     return dllFound;
 }
 
-bool winutils::checkProcessProtection(DWORD processId)
+bool sysutils::checkProcessProtection(DWORD processId)
 {
     HANDLE hProcess =
         OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, processId);
@@ -611,7 +654,7 @@ typedef struct _OSVERSIONINFOEXW RTL_OSVERSIONINFOEXW, *PRTL_OSVERSIONINFOEXW;
 typedef LONG NTSTATUS;
 typedef NTSTATUS(WINAPI *fnRtlGetVersion)(PRTL_OSVERSIONINFOEXW);
 
-BOOL winutils::getWindowsVersion(DWORD *majorVersion,
+static BOOL getWindowsVersionHelper(DWORD *majorVersion,
                                  DWORD *minorVersion,
                                  DWORD *buildNumber)
 {
@@ -637,12 +680,12 @@ BOOL winutils::getWindowsVersion(DWORD *majorVersion,
     return TRUE;
 }
 
-QString winutils::getWindowsVersion()
+QString sysutils::getOSVersion()
 {
     static char version[100] = {0};
     DWORD major, minor, build;
 
-    if (!getWindowsVersion(&major, &minor, &build))
+    if (!getWindowsVersionHelper(&major, &minor, &build))
         return "Unknown Windows Version";
 
     // 确定Windows版本
@@ -703,7 +746,7 @@ QString winutils::getWindowsVersion()
     return version;
 }
 
-QList<ProcessInfo> winutils::getProcessList()
+QList<ProcessInfo> sysutils::getProcessList()
 {
     QList<ProcessInfo> processList;
 
@@ -769,7 +812,7 @@ QList<ProcessInfo> winutils::getProcessList()
     return processList;
 }
 
-QString winutils::getProcessPath(DWORD processId)
+QString sysutils::getProcessPath(DWORD processId)
 {
     QString processPath;
     HANDLE hProcess = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ,

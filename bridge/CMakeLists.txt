@@ -30,7 +30,7 @@ add_executable(${TARGET_NAME}
   main.cpp
 )
 
-target_link_libraries(${TARGET_NAME} Qt${QT_VERSION_MAJOR}::Core ${SPEEDPATCH_LIBRARY} winutils)
+target_link_libraries(${TARGET_NAME} Qt${QT_VERSION_MAJOR}::Core ${SPEEDPATCH_LIBRARY} sysutils)
 
 include(GNUInstallDirs)
 install(TARGETS ${TARGET_NAME}

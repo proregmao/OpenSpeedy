@@ -8,8 +8,12 @@
 #include <QList>
 #include <QStyle>
 #include <QtConcurrent/QtConcurrent>
+#ifdef Q_OS_WIN
 #include <QtWinExtras/QtWin>
 #include <psapi.h>
+#endif
+#include "sysutils.h"
+
 ProcessMonitor::ProcessMonitor(
     QSettings* settings,
     QTreeWidget* treeWidget,
@@ -23,7 +27,7 @@ ProcessMonitor::ProcessMonitor(
     , m_injector64StatusLabel(injector64StatusLabel)
     , m_settings(settings)
 {
-    winutils::enableAllPrivilege();
+    sysutils::enableAllPrivilege();
     m_treeWidget->header()->setMinimumHeight(40);
     m_treeWidget->setColumnWidth(0, 300);
     m_treeWidget->setColumnWidth(5, 50);
@@ -32,8 +36,10 @@ ProcessMonitor::ProcessMonitor(
     connect(m_treeWidget, &QTreeWidget::itemChanged, this,
         &ProcessMonitor::onItemChanged);
 
+#ifdef Q_OS_WIN
     this->startBridge32();
     this->startBridge64();
+#endif
 
     init();
     refresh();
@@ -41,20 +47,22 @@ ProcessMonitor::ProcessMonitor(
 
 ProcessMonitor::~ProcessMonitor()
 {
+#ifdef Q_OS_WIN
     this->terminalBridge();
     delete m_bridge32;
     delete m_bridge64;
+#endif
 
     // 注释： 程序退出时, unhook已经注入的进程
     /*
-    QList<ProcessInfo> processList = winutils::getProcessList();
+    QList<ProcessInfo> processList = sysutils::getProcessList();
     for (const auto& info: processList)
     {
         if (m_speedupItems.contains(info.name))
         {
             std::wstring dllPath =
     QDir::toNativeSeparators(m_dllPath).toStdWString();
-            winutils::unhookDll(info.pid, dllPath);
+            // sysutils::unhookDll(info.pid, dllPath); // TODO: Add unhook to sysutils if needed
         }
     }
     */
@@ -67,8 +75,10 @@ void ProcessMonitor::setFilter(QString processName)
 
 void ProcessMonitor::refresh()
 {
+#ifdef Q_OS_WIN
     healthcheckBridge();
-    QList<ProcessInfo> processList = winutils::getProcessList();
+#endif
+    QList<ProcessInfo> processList = sysutils::getProcessList();
     if (m_filter == "")
     {
         update(processList);
@@ -106,7 +116,11 @@ void ProcessMonitor::onItemChanged(QTreeWidgetItem* item, int column)
 
         Qt::CheckState checkState = item->checkState(column);
         QString processName = item->text(0);
+#ifdef Q_OS_WIN
         DWORD pid = item->text(1).toLong();
+#else
+        unsigned long pid = item->text(1).toLong();
+#endif
         bool is64Bit = item->text(3) == "x64" ? true : false;
         if (checkState == Qt::Checked)
         {
@@ -154,7 +168,11 @@ void ProcessMonitor::dump()
 void ProcessMonitor::update(const QList<ProcessInfo>& processList)
 {
     // 保存当前展开状态
+#ifdef Q_OS_WIN
     QMap<DWORD, bool> expandStates;
+#else
+    QMap<unsigned long, bool> expandStates;
+#endif
     for (auto it = m_processItems.constBegin(); it != m_processItems.constEnd();
         ++it)
     {
@@ -162,14 +180,22 @@ void ProcessMonitor::update(const QList<ProcessInfo>& processList)
     }
 
     // 跟踪现有进程，用于确定哪些已终止
+#ifdef Q_OS_WIN
     QSet<DWORD> currentPids;
+#else
+    QSet<unsigned long> currentPids;
+#endif
     for (const ProcessInfo& info : processList)
     {
         currentPids.insert(info.pid);
     }
 
     // 移除已终止的进程
+#ifdef Q_OS_WIN
     QMutableMapIterator<DWORD, QTreeWidgetItem*> i(m_processItems);
+#else
+    QMutableMapIterator<unsigned long, QTreeWidgetItem*> i(m_processItems);
+#endif
     while (i.hasNext())
     {
         i.next();
@@ -309,8 +335,13 @@ void ProcessMonitor::update(const QList<ProcessInfo>& processList)
     }
 }
 
+#ifdef Q_OS_WIN
 void ProcessMonitor::injectDll(DWORD processId, bool is64Bit)
+#else
+void ProcessMonitor::injectDll(unsigned long processId, bool is64Bit)
+#endif
 {
+#ifdef Q_OS_WIN
     QString cmd = QString("inject %1\n").arg(processId);
     if (!is64Bit)
     {
@@ -322,10 +353,31 @@ void ProcessMonitor::injectDll(DWORD processId, bool is64Bit)
         m_bridge64->write(cmd.toUtf8(), cmd.size());
         m_bridge64->waitForBytesWritten();
     }
+#else
+    // Linux injection
+    // We need to find the path to libspeedpatch.so
+    // Assuming it's in the same directory as the executable or in a known location
+    QString libPath = QCoreApplication::applicationDirPath() + "/libspeedpatch.so";
+    if (!QFile::exists(libPath)) {
+        // Try build directory location for development
+        libPath = QCoreApplication::applicationDirPath() + "/speedpatch/libspeedpatch.so";
+    }
+    
+    if (sysutils::injectDll(processId, libPath)) {
+        qDebug() << "Injection successful for PID:" << processId;
+    } else {
+        qDebug() << "Injection failed for PID:" << processId;
+    }
+#endif
 }
 
+#ifdef Q_OS_WIN
 void ProcessMonitor::unhookDll(DWORD processId, bool is64Bit)
+#else
+void ProcessMonitor::unhookDll(unsigned long processId, bool is64Bit)
+#endif
 {
+#ifdef Q_OS_WIN
     QString cmd = QString("unhook %1\n").arg(processId);
     if (!is64Bit)
     {
@@ -337,8 +389,13 @@ void ProcessMonitor::unhookDll(DWORD processId, bool is64Bit)
         m_bridge64->write(cmd.toUtf8(), cmd.size());
         m_bridge64->waitForBytesWritten();
     }
+#else
+    QString libPath = QCoreApplication::applicationDirPath() + "/libspeedpatch.so";
+    sysutils::unhookDll(processId, libPath);
+#endif
 }
 
+#ifdef Q_OS_WIN
 void ProcessMonitor::startBridge32()
 {
     m_bridge32 = new QProcess();
@@ -360,7 +417,9 @@ void ProcessMonitor::startBridge32()
             qDebug() << "收到输出:" << QString(data).trimmed();
         });
 }
+#endif
 
+#ifdef Q_OS_WIN
 void ProcessMonitor::startBridge64()
 {
     m_bridge64 = new QProcess();
@@ -382,7 +441,9 @@ void ProcessMonitor::startBridge64()
             qDebug() << "收到输出:" << QString(data).trimmed();
         });
 }
+#endif
 
+#ifdef Q_OS_WIN
 void ProcessMonitor::healthcheckBridge()
 {
     if (this->m_bridge32->state() == QProcess::Running)
@@ -407,7 +468,9 @@ void ProcessMonitor::healthcheckBridge()
         m_injector64StatusLabel->setText("异常退出");
     }
 }
+#endif
 
+#ifdef Q_OS_WIN
 void ProcessMonitor::terminalBridge()
 {
     QString cmd = QString("exit\n");
@@ -416,19 +479,28 @@ void ProcessMonitor::terminalBridge()
     m_bridge64->write(cmd.toUtf8(), cmd.size());
     m_bridge64->waitForBytesWritten();
 }
+#endif
 
 void ProcessMonitor::changeSpeed(double factor)
 {
+#ifdef Q_OS_WIN
     QString cmd = QString("change %1\n").arg(factor);
     m_bridge32->write(cmd.toUtf8(), cmd.size());
     m_bridge32->waitForBytesWritten();
     m_bridge64->write(cmd.toUtf8(), cmd.size());
     m_bridge64->waitForBytesWritten();
+#else
+    sysutils::changeSpeed(factor);
+#endif
 }
 
+#ifdef Q_OS_WIN
 QIcon ProcessMonitor::getProcessIconCached(DWORD processId)
+#else
+QIcon ProcessMonitor::getProcessIconCached(unsigned long processId)
+#endif
 {
-    QString processPath = winutils::getProcessPath(processId);
+    QString processPath = sysutils::getProcessPath(processId);
     if (m_iconCache.contains(processPath))
     {
         return m_iconCache[processPath];
@@ -441,6 +513,7 @@ QIcon ProcessMonitor::getProcessIconCached(DWORD processId)
 
 QIcon ProcessMonitor::getDefaultIcon(const QString& processName)
 {
+#ifdef Q_OS_WIN
     // 根据进程名称或类型提供更有针对性的默认图标
     if (processName != "")
     {
@@ -478,6 +551,9 @@ QIcon ProcessMonitor::getDefaultIcon(const QString& processName)
         }
         return icon;
     }
+#else
+    return QIcon::fromTheme("application-x-executable");
+#endif
 }
 
 QIcon ProcessMonitor::getProcessIcon(QString processPath)
@@ -496,6 +572,7 @@ QIcon ProcessMonitor::getProcessIcon(QString processPath)
         return getDefaultIcon(processName);
     }
 
+#ifdef Q_OS_WIN
     SHFILEINFO sfi = {};
     if (SHGetFileInfo(reinterpret_cast<LPCWSTR>(processPath.utf16()),
             FILE_ATTRIBUTE_NORMAL, &sfi, sizeof(SHFILEINFO),
@@ -522,6 +599,7 @@ QIcon ProcessMonitor::getProcessIcon(QString processPath)
         if (!icon.isNull())
             return icon;
     }
+#endif
 
     QFileInfo fileInfo(processPath);
     if (fileInfo.exists())

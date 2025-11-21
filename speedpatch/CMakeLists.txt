@@ -22,14 +22,24 @@ endif()
 # 设置目标名带后缀
 set(TARGET_NAME "speedpatch${SUFFIX}")
 
-add_library(${TARGET_NAME} SHARED
-  speedpatch.cpp
-  speedpatch.h
-  vcpkg.json
+if(WIN32)
+    add_library(${TARGET_NAME} SHARED
+      speedpatch.cpp
+      speedpatch.h
+      vcpkg.json
+    )
+    target_link_libraries(${TARGET_NAME} PRIVATE
+      minhook
+    )
+else()
+    add_library(${TARGET_NAME} SHARED
+      speedpatch_linux.cpp
+      speedpatch.h
+    )
+    target_link_libraries(${TARGET_NAME} PRIVATE
+      dl
+      pthread
+    )
+endif()
 
-)
-
-target_link_libraries(${TARGET_NAME} PRIVATE
-  minhook
-)
 target_compile_definitions(${TARGET_NAME} PRIVATE SPEEDPATCH_LIBRARY)

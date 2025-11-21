@@ -8,7 +8,9 @@
 int
 main(int argc, char* argv[])
 {
+#ifdef Q_OS_WIN
     SetUnhandledExceptionFilter(createMiniDump);
+#endif
     QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
     QApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
     QApplication a(argc, argv);

@@ -17,6 +17,7 @@ QSingleKeySequenceEdit::QSingleKeySequenceEdit(QWidget* parent)
             &QSingleKeySequenceEdit::update);
 }
 
+#ifdef Q_OS_WIN
 UINT
 QSingleKeySequenceEdit::getVK()
 {
@@ -28,6 +29,7 @@ QSingleKeySequenceEdit::getModifier()
 {
     return toModifier(m_modifier);
 }
+#endif
 
 QtCombinedKey
 QSingleKeySequenceEdit::getQtCombinedKey()
@@ -91,6 +93,7 @@ QSingleKeySequenceEdit::isModifierKey(int key) const
             key == Qt::Key_Shift || key == Qt::Key_Meta);
 }
 
+#ifdef Q_OS_WIN
 UINT
 QSingleKeySequenceEdit::toVK(int qtKey, Qt::KeyboardModifiers qtMod)
 {
@@ -265,6 +268,7 @@ QSingleKeySequenceEdit::toModifier(Qt::KeyboardModifiers qtMod)
 
     return winMod;
 }
+#endif
 
 QString
 QSingleKeySequenceEdit::wrapText(QString keyText)

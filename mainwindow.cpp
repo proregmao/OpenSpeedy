@@ -6,6 +6,12 @@
 #include <QMessageBox>
 #include <QScreen>
 #include <QStyle>
+#include "sysutils.h"
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
 MainWindow::MainWindow(QWidget* parent)
   : QMainWindow(parent)
   , ui(new Ui::MainWindow)
@@ -17,7 +23,9 @@ MainWindow::MainWindow(QWidget* parent)
 
 MainWindow::~MainWindow()
 {
+#ifdef Q_OS_WIN
     QApplication::instance()->removeNativeEventFilter(this);
+#endif
     m_thread->quit();
     m_thread->wait();
     delete m_settings;
@@ -103,7 +111,11 @@ MainWindow::createTray()
 {
     // 创建系统托盘图标
     trayIcon = new QSystemTrayIcon(this);
+#ifdef Q_OS_WIN
     trayIcon->setIcon(QIcon(":/icons/images/icon.ico"));
+#else
+    trayIcon->setIcon(QIcon(":/icons/images/logo.png"));
+#endif
     trayIcon->setToolTip("OpenSpeedy");
 
     // 创建托盘菜单
@@ -160,31 +172,6 @@ MainWindow::speedFactor(int sliderValue)
         factor = 1.0;
     }
 
-    // if (sliderValue >= 1 && sliderValue < 5)
-    // {
-    //     factor = sliderValue * 0.25 + 1;
-    // }
-    // else if (sliderValue >= 5 && sliderValue < 7)
-    // {
-    //     factor = sliderValue * 0.5;
-    // }
-    // else if (sliderValue >= 7 && sliderValue < 9)
-    // {
-    //     factor = 3 * (sliderValue - 7) + 4;
-    // }
-    // else if (sliderValue >= 9)
-    // {
-    //     factor = 5 * (sliderValue - 9) + 10;
-    // }
-    // else if (sliderValue < 0)
-    // {
-    //     factor = (double)(30 + sliderValue) / 30;
-    // }
-    // else
-    // {
-    //     factor = 1.0;
-    // }
-
     return factor;
 }
 
@@ -229,15 +216,21 @@ MainWindow::init()
                     QSettings::IniFormat);
 
     m_aboutDlg = new AboutDialog();
+#ifdef Q_OS_WIN
     m_preferenceDlg = new PreferenceDialog((HWND)winId(),
+#else
+    m_preferenceDlg = new PreferenceDialog(winId(),
+#endif
                                            m_settings,
                                            ui->increaseSpeedLabel,
                                            ui->decreaseSpeedLabel,
                                            ui->resetSpeedLabel,
                                            nullptr);
 
+#ifdef Q_OS_WIN
     // 安装本地事件过滤器以处理全局快捷键
     QApplication::instance()->installNativeEventFilter(this);
+#endif
 
     m_processMonitor = new ProcessMonitor(m_settings,
                                           ui->processMonitorWidget,
@@ -262,7 +255,7 @@ MainWindow::init()
     createTray();
     QApplication::setQuitOnLastWindowClosed(false);
 
-    ui->osContent->setText(winutils::getWindowsVersion());
+    ui->osContent->setText(sysutils::getOSVersion());
     m_cpu = new CpuUtils();
     m_cpu->init();
     m_mem = new MemUtils();
@@ -336,6 +329,7 @@ MainWindow::nativeEventFilter(const QByteArray& eventType,
 {
     Q_UNUSED(result)
 
+#ifdef Q_OS_WIN
     if (eventType == "windows_generic_MSG" ||
         eventType == "windows_dispatcher_MSG")
     {
@@ -449,6 +443,7 @@ MainWindow::nativeEventFilter(const QByteArray& eventType,
             return true; // 事件已处理
         }
     }
+#endif
 
     return false; // 让其他过滤器处理
 }

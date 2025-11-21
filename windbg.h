@@ -1,101 +1,53 @@
 #ifndef WINDBG_H
 #define WINDBG_H
+
+#include <QtGlobal>
+
+#ifdef Q_OS_WIN
 #include <windows.h>
-#include <QDateTime>
-#include <QDir>
 #include <dbghelp.h>
-// 链接dbghelp库
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QDebug>
+#include <QDir>
+#include <QString>
 #pragma comment(lib, "dbghelp.lib")
 
-typedef BOOL(WINAPI *MINIDUMPWRITEDUMP)(
-    HANDLE hProcess,
-    DWORD ProcessId,
-    HANDLE hFile,
-    MINIDUMP_TYPE DumpType,
-    PMINIDUMP_EXCEPTION_INFORMATION ExceptionParam,
-    PMINIDUMP_USER_STREAM_INFORMATION UserStreamParam,
-    PMINIDUMP_CALLBACK_INFORMATION CallbackParam);
-
-// 自定义异常处理函数
-LONG WINAPI createMiniDump(EXCEPTION_POINTERS *exceptionPointers)
+inline LONG WINAPI createMiniDump(EXCEPTION_POINTERS* pException)
 {
-    // 创建dump文件目录
-    QDir dumpDir(QDir::currentPath() + "/dumps");
-    if (!dumpDir.exists())
+    QString dumpPath = QCoreApplication::applicationDirPath() + "/crash_dumps";
+    QDir dir;
+    if (!dir.exists(dumpPath))
     {
-        dumpDir.mkpath(".");
+        dir.mkpath(dumpPath);
     }
 
-    // 生成带时间戳的文件名
-    QString dumpFileName =
-        QString("%1/crash_%2.dmp")
-            .arg(dumpDir.absolutePath())
-            .arg(QDateTime::currentDateTime().toString("yyyy-MM-dd_hh-mm-ss"));
+    QString timestamp =
+      QDateTime::currentDateTime().toString("yyyyMMdd_hhmmss");
+    QString dumpFile = dumpPath + QString("/crash_%1.dmp").arg(timestamp);
 
-    // 创建文件
-    HANDLE hFile = CreateFile(dumpFileName.toStdWString().c_str(),
-                              GENERIC_WRITE, FILE_SHARE_READ, NULL,
-                              CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    HANDLE hFile = CreateFileW((LPCWSTR)dumpFile.utf16(), GENERIC_WRITE, 0,
+                               NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
 
-    if (hFile == INVALID_HANDLE_VALUE)
+    if (hFile != INVALID_HANDLE_VALUE)
     {
-        return EXCEPTION_CONTINUE_SEARCH;
-    }
+        MINIDUMP_EXCEPTION_INFORMATION mdei;
+        mdei.ThreadId = GetCurrentThreadId();
+        mdei.ExceptionPointers = pException;
+        mdei.ClientPointers = FALSE;
 
-    // 加载dbghelp.dll
-    HMODULE dbgHelp = LoadLibrary(L"dbghelp.dll");
-    if (!dbgHelp)
-    {
+        MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), hFile,
+                          MiniDumpNormal, &mdei, NULL, NULL);
+
         CloseHandle(hFile);
-        return EXCEPTION_CONTINUE_SEARCH;
-    }
-
-    // 获取MiniDumpWriteDump函数地址
-    MINIDUMPWRITEDUMP miniDumpWriteDump =
-        (MINIDUMPWRITEDUMP)GetProcAddress(dbgHelp, "MiniDumpWriteDump");
-
-    if (!miniDumpWriteDump)
-    {
-        FreeLibrary(dbgHelp);
-        CloseHandle(hFile);
-        return EXCEPTION_CONTINUE_SEARCH;
-    }
-
-    // 配置异常信息
-    MINIDUMP_EXCEPTION_INFORMATION exInfo;
-    exInfo.ThreadId = GetCurrentThreadId();
-    exInfo.ExceptionPointers = exceptionPointers;
-    exInfo.ClientPointers = FALSE;
-
-    // 设置dump类型
-    MINIDUMP_TYPE dumpType =
-        (MINIDUMP_TYPE)(MiniDumpWithFullMemory |      // 包含完整内存
-                        MiniDumpWithFullMemoryInfo |  // 包含内存信息
-                        MiniDumpWithHandleData |      // 包含句柄数据
-                        MiniDumpWithThreadInfo |      // 包含线程信息
-                        MiniDumpWithUnloadedModules   // 包含卸载的模块
-        );
-
-    // 写入dump文件
-    BOOL success = miniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(),
-                                     hFile, dumpType, &exInfo, NULL, NULL);
-
-    // 清理资源
-    FreeLibrary(dbgHelp);
-    CloseHandle(hFile);
-
-    // 显示通知
-    if (success)
-    {
-        std::wstring message =
-            QString("程序遇到错误已退出，崩溃转储文件已保存到：\n%1")
-                .arg(dumpFileName)
-                .toStdWString();
-        MessageBoxW(nullptr, message.c_str(), L"程序崩溃",
-                    MB_OK | MB_ICONERROR);
+        qDebug() << "Crash dump created:" << dumpFile;
     }
 
     return EXCEPTION_EXECUTE_HANDLER;
 }
+#else
+// No-op on non-Windows platforms
+inline void* createMiniDump(void*) { return nullptr; }
+#endif
 
 #endif  // WINDBG_H

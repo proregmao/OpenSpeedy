@@ -2,7 +2,11 @@
 #include "ui_preferencedialog.h"
 #include <QDebug>
 #include <QPushButton>
+#ifdef Q_OS_WIN
 PreferenceDialog::PreferenceDialog(HWND hMainWindow,
+#else
+PreferenceDialog::PreferenceDialog(WId hMainWindow,
+#endif
                                    QSettings* settings,
                                    QLabel* increaseSpeedLabel,
                                    QLabel* decreaseSpeedLabel,
@@ -112,6 +116,7 @@ PreferenceDialog::show()
 void
 PreferenceDialog::setupGlobalHotkeys()
 {
+#ifdef Q_OS_WIN
     for (auto it = m_shortcuts.begin(); it != m_shortcuts.end(); it++)
     {
         int id = it.key();
@@ -123,17 +128,20 @@ PreferenceDialog::setupGlobalHotkeys()
     }
 
     qDebug() << "全局快捷键已注册:";
+#endif
 }
 
 void
 PreferenceDialog::unregisterGlobalHotkeys()
 {
+#ifdef Q_OS_WIN
     for (auto it = m_shortcuts.begin(); it != m_shortcuts.end(); it++)
     {
         int id = it.key();
         UnregisterHotKey(m_mainwindow, id);
     }
     qDebug() << "全局快捷键已注销";
+#endif
 }
 
 void
